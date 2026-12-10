@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Batalha no Rio - Arcade</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body {
+      background-color: #111;
+      color: #fff;
+      font-family: 'Courier New', Courier, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+    #game-container {
+      position: relative;
+      border: 4px solid #f59e0b;
+      box-shadow: 0 0 25px rgba(245, 158, 11, 0.4);
+      background: #000;
+      width: 100%;
+      max-width: 960px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 68vh;
+    }
+    /* Barra de instruções para PC */
+    #controls-bar {
+      margin-top: 10px;
+      background: #1f2937;
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      text-align: center;
+      font-size: 13px;
+    }
+    span.key {
+      background: #f59e0b;
+      color: #000;
+      font-weight: bold;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    /* Controles Touch (Celular / Tablet) */
+    #mobile-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      max-width: 960px;
+      padding: 12px 18px;
+      margin-top: 6px;
+    }
+    .control-group {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .touch-btn {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      border: 3px solid #f59e0b;
+      background: rgba(31, 41, 55, 0.9);
+      color: #fff;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 20px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.6);
+      touch-action: none;
+    }
+    .touch-btn:active, .touch-btn.pressed {
+      background: #f59e0b;
+      color: #000;
+      transform: scale(0.93);
+    }
+    .btn-punch { border-color: #ef4444; background: rgba(153, 27, 27, 0.85); }
+    .btn-kick { border-color: #3b82f6; background: rgba(30, 64, 175, 0.85); }
+    .btn-start {
+      width: auto;
+      height: 44px;
+      border-radius: 10px;
+      padding: 0 14px;
+      font-size: 14px;
+      border-color: #10b981;
+      background: rgba(6, 95, 70, 0.9);
+    }
+    @media (max-width: 768px) {
+      #controls-bar { display: none; }
+      .touch-btn { width: 58px; height: 58px; font-size: 18px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="game-container">
+    <canvas id="gameCanvas" width="960" height="540"></canvas>
+  </div>
+
+  <!-- Controles Touch para Celular -->
+  <div id="mobile-controls">
+    <div class="control-group">
+      <button class="touch-btn" data-key="ArrowLeft">◀</button>
+      <button class="touch-btn" data-key="ArrowRight">▶</button>
+      <button class="touch-btn" data-key="ArrowUp">▲</button>
+    </div>
+
+    <button class="touch-btn btn-start" id="btn-start">START</button>
+
+    <div class="control-group">
+      <button class="touch-btn btn-punch" data-key="KeyJ">SOCO</button>
+      <button class="touch-btn btn-kick" data-key="KeyK">CHUTE</button>
+    </div>
+  </div>
+
+  <!-- Dica de teclado para PC -->
+  <div id="controls-bar">
+    <strong>TECLADO (PC):</strong> 
+    <span class="key">A</span> <span class="key">D</span> ou <span class="key">◀</span> <span class="key">▶</span> Mover | 
+    <span class="key">W</span> ou <span class="key">▲</span> Pular | 
+    <span class="key">J</span> Soco | 
+    <span class="key">K</span> Chute |
+    <span class="key">ENTER</span> Iniciar
+  </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function loadSprite(src) {
+  const img = new Image();
+  img.src = src;
+  return img;
+}
+
+// --- CARREGAR SPRITES DO MARCELO ---
+const MARCELO_SPRITES = {
+  idle: loadSprite("marcelo_parado.png"),
+  punch: loadSprite("marcelo_soco.png"),
+  jump: loadSprite("marcelo_pulo.png"),
+  kick: loadSprite("marcelo_chute.png"),
+  hurt: loadSprite("marcelo_dano.png"),
+  victory: loadSprite("marcelo_vitoria.png"),
+  ko: loadSprite("marcelo_caido.png")
+};
+
+// --- CARREGAR SPRITES DO OPONENTE ---
+const OPONENTE_SPRITES = {
+  idle: loadSprite("oponente.png"),
+  punch: loadSprite("oponente_soco.png"),
+  hurt: loadSprite("oponente_dano.png"),
+  victory: loadSprite("oponente_vitoria.png"),
+  ko: loadSprite("oponente_caido.png")
+};
+
+// --- CARREGAR FIGURANTES ---
+const EXTRA_SPRITES = {
+  crowdBeach: loadSprite("figurantes.png"),
+  kiteBoy: loadSprite("menino_pipa.png"),
+  crowdRoof: loadSprite("figurantes1.png")
+};
+
+// --- CONFIGURAÇÃO DAS 3 FASES ---
+const STAGES = [
+  {
+    name: "FASE 1: CAIS DO PORTO",
+    bgSrc: "fase1.png",
+    fallbackColor: "#e07a5f",
+    enemy: {
+      name: "TONINHO DO CAIS",
+      maxHp: 100,
+      speed: 3.2,
+      damagePunch: 8,
+      damageKick: 11,
+      aggression: 0.028,
+      sprites: OPONENTE_SPRITES
+    },
+    extraType: "crowdBeach"
+  },
+  {
+    name: "FASE 2: LADEIRA DO BAR",
+    bgSrc: "fase2.png",
+    fallbackColor: "#3d405b",
+    enemy: {
+      name: "ZEQUINHA DA LADEIRA",
+      maxHp: 145,
+      speed: 4.1,
+      damagePunch: 11,
+      damageKick: 15,
+      aggression: 0.042,
+      sprites: OPONENTE_SPRITES
+    },
+    extraType: "kiteBoy"
+  },
+  {
+    name: "FASE 3: LAJE DO MORRO (CHEFE)",
+    bgSrc: "fase3.png",
+    fallbackColor: "#9e2a2b",
+    enemy: {
+      name: "MESTRE DO MORRO",
+      maxHp: 200,
+      speed: 4.6,
+      damagePunch: 15,
+      damageKick: 20,
+      aggression: 0.055,
+      sprites: OPONENTE_SPRITES
+    },
+    extraType: "crowdRoof"
+  }
+];
+
+const bgImages = STAGES.map(stage => loadSprite(stage.bgSrc));
+
+// --- ESTADO DO JOGO ---
+let currentStageIdx = 0;
+let gameState = "START";
+let stateTimer = 0;
+let frameCount = 0;
+const GROUND_Y = 495;
+const GRAVITY = 0.75;
+
+// --- CONTROLES (TECLADO + TOUCH) ---
+const keys = {};
+
+function handleStartAction() {
+  if (gameState === "START" || gameState === "GAME_OVER" || gameState === "VICTORY") {
+    startNewGame();
+  }
+}
+
+window.addEventListener("keydown", e => {
+  keys[e.code] = true;
+  if (e.code === "Enter") handleStartAction();
+});
+window.addEventListener("keyup", e => {
+  keys[e.code] = false;
+});
+
+// Configurar botões touch
+document.querySelectorAll(".touch-btn[data-key]").forEach(btn => {
+  const keyCode = btn.getAttribute("data-key");
+
+  const press = (e) => {
+    e.preventDefault();
+    keys[keyCode] = true;
+    btn.classList.add("pressed");
+  };
+  const release = (e) => {
+    e.preventDefault();
+    keys[keyCode] = false;
+    btn.classList.remove("pressed");
+  };
+
+  btn.addEventListener("touchstart", press, { passive: false });
+  btn.addEventListener("touchend", release, { passive: false });
+  btn.addEventListener("touchcancel", release, { passive: false });
+  btn.addEventListener("mousedown", press);
+  btn.addEventListener("mouseup", release);
+  btn.addEventListener("mouseleave", release);
+});
+
+const startBtn = document.getElementById("btn-start");
+startBtn.addEventListener("touchstart", (e) => { e.preventDefault(); handleStartAction(); }, { passive: false });
+startBtn.addEventListener("click", handleStartAction);
+canvas.addEventListener("touchstart", (e) => { if (gameState !== "FIGHT") { e.preventDefault(); handleStartAction(); } }, { passive: false });
+canvas.addEventListener("click", () => { if (gameState !== "FIGHT") handleStartAction(); });
+
+// --- CLASSE DOS LUTADORES ---
+class Fighter {
+  constructor({ isPlayer, x, name, maxHp, speed, damagePunch, damageKick, sprites }) {
+    this.isPlayer = isPlayer;
+    this.x = x;
+    this.y = GROUND_Y;
+    this.vx = 0;
+    this.vy = 0;
+    this.name = name;
+    this.maxHp = maxHp;
+    this.hp = maxHp;
+    this.speed = speed;
+    this.damagePunch = damagePunch;
+    this.damageKick = damageKick;
+    this.sprites = sprites || null;
+    
+    this.facing = isPlayer ? 1 : -1;
+    this.width = 64;
+    this.height = 140;
+
+    this.attackType = null;
+    this.attackTimer = 0;
+    this.hasHit = false;
+    this.hurtTimer = 0;
+    this.poseState = "normal";
+  }
+
+  get onGround() {
+    return this.y >= GROUND_Y;
+  }
+
+  attack(type) {
+    if (this.attackTimer > 0 || this.hurtTimer > 0) return;
+    this.attackType = type;
+    this.hasHit = false;
+    if (type === "punch") {
+      this.attackTimer = 16;
+    } else if (type === "kick") {
+      this.attackTimer = 22;
+    }
+  }
+
+  update(opponent) {
+    if (this.onGround && this.attackTimer === 0 && this.poseState === "normal") {
+      this.facing = opponent.x >= this.x ? 1 : -1;
+    }
+
+    this.vy += GRAVITY;
+    this.x += this.vx;
+    this.y += this.vy;
+
+    if (this.y >= GROUND_Y) {
+      this.y = GROUND_Y;
+      this.vy = 0;
+    }
+
+    if (this.x < 70) this.x = 70;
+    if (this.x > canvas.width - 70) this.x = canvas.width - 70;
+
+    if (this.hurtTimer > 0) this.hurtTimer--;
+    if (this.attackTimer > 0) {
+      this.attackTimer--;
+      this.checkHit(opponent);
+      if (this.attackTimer === 0) {
+        this.attackType = null;
+      }
+    }
+  }
+
+  checkHit(opponent) {
+    if (this.hasHit) return;
+    const activeFrame = this.attackType === "punch" ? (this.attackTimer <= 12 && this.attackTimer >= 5)
+                                                    : (this.attackTimer <= 16 && this.attackTimer >= 7);
+    if (!activeFrame) return;
+
+    const reach = this.attackType === "punch" ? 85 : 105;
+    const hitX = this.x + this.facing * reach;
+    const dist = Math.abs(hitX - opponent.x);
+
+    if (dist < 65 && Math.abs(this.y - opponent.y) < 75) {
+      this.hasHit = true;
+      const dmg = this.attackType === "punch" ? this.damagePunch : this.damageKick;
+      opponent.hp = Math.max(0, opponent.hp - dmg);
+      opponent.hurtTimer = 14;
+opponent.x += this.facing * 22;
+}
+}
+getActiveSprite() {
+if (!this.sprites) return null;
+let chosen = this.sprites.idle;
+if (this.poseState === "ko" && this.sprites.ko) {
+chosen = this.sprites.ko;
+} else if (this.poseState === "victory" && this.sprites.victory) {
+chosen = this.sprites.victory;
+} else if (this.hurtTimer > 0 && this.sprites.hurt) {
+chosen = this.sprites.hurt;
+} else if (this.attackType === "punch" && this.sprites.punch) {
+chosen = this.sprites.punch;
+} else if (this.attackType === "kick" && this.sprites.kick) {
+chosen = this.sprites.kick;
+} else if (!this.onGround && this.sprites.jump) {
+chosen = this.sprites.jump;
+}
+if (chosen && chosen.complete && chosen.naturalWidth > 0) {
+return chosen;
+}
+if (this.sprites.idle && this.sprites.idle.complete && this.sprites.idle.naturalWidth > 0) {
+return this.sprites.idle;
+}
+return null;
+}
+draw() {
+ctx.save();
+ctx.translate(this.x, this.y);
+ctx.fillStyle = "rgba(0,0,0,0.45)";
+ctx.beginPath();
+const shadowW = this.poseState === "ko" ? 95 : this.width * 0.85;
+ctx.ellipse(0, 0, shadowW, 11, 0, 0, Math.PI * 2);
+ctx.fill();
+if (this.hurtTimer > 0 && frameCount % 2 === 0) {
+ctx.filter = "brightness(1.8)";
+}
+ctx.scale(this.facing, 1);
+const spriteImg = this.getActiveSprite();
+if (spriteImg) {
+ctx.imageSmoothingEnabled = false;
+const walkBob = (Math.abs(this.vx) > 0 && this.onGround && !this.attackType && this.poseState === "normal")
+? Math.abs(Math.sin(frameCount * 0.35)) * 6 : 0;
+const isKO = (this.poseState === "ko");
+const drawHeight = isKO ? 125 : 225;
+const aspect = spriteImg.naturalWidth / spriteImg.naturalHeight;
+const drawWidth = drawHeight * aspect;
+const yOffset = isKO ? 18 : 28;
+ctx.drawImage(
+spriteImg,
+-drawWidth * 0.45,
+-drawHeight + yOffset - walkBob,
+drawWidth,
+drawHeight
+);
+}
+ctx.restore();
+}
+}
+let player;
+let enemy;
+function initStage(idx) {
+currentStageIdx = idx;
+const stage = STAGES[idx];
+player = new Fighter({
+isPlayer: true,
+x: 240,
+name: "MARCELO",
+maxHp: 120,
+speed: 5.2,
+damagePunch: 10,
+damageKick: 16,
+sprites: MARCELO_SPRITES
+});
+enemy = new Fighter({
+isPlayer: false,
+x: 720,
+...stage.enemy
+});
+gameState = "INTRO";
+stateTimer = 90;
+}
+function startNewGame() {
+initStage(0);
+}
+// --- DESENHAR FIGURANTES ---
+function drawExtras(type) {
+const cheerBounce = Math.abs(Math.sin(frameCount * 0.14)) * 5;
+ctx.imageSmoothingEnabled = false;
+if (type === "crowdBeach") {
+const img = EXTRA_SPRITES.crowdBeach;
+if (img.complete && img.naturalWidth > 0) {
+const h = 155;
+const w = h * (img.naturalWidth / img.naturalHeight);
+ctx.drawImage(img, 330, 445 - h - cheerBounce, w, h);
+}
+} else if (type === "kiteBoy") {
+const img = EXTRA_SPRITES.kiteBoy;
+if (img.complete && img.naturalWidth > 0) {
+const h = 230;
+const w = h * (img.naturalWidth / img.naturalHeight);
+const sway = Math.sin(frameCount * 0.06) * 4;
+ctx.drawImage(img, 430 + sway, 445 - h, w, h);
+}
+} else if (type === "crowdRoof") {
+const img = EXTRA_SPRITES.crowdRoof;
+if (img.complete && img.naturalWidth > 0) {
+const h = 155;
+const w = h * (img.naturalWidth / img.naturalHeight);
+ctx.drawImage(img, 390, 445 - h - cheerBounce, w, h);
+}
+}
+}
+// --- IA DO OPONENTE ---
+function updateEnemyAI() {
+const stage = STAGES[currentStageIdx];
+const dist = player.x - enemy.x;
+const absDist = Math.abs(dist);
+enemy.vx = 0;
+if (enemy.hurtTimer > 0 || enemy.attackTimer > 0) return;
+if (absDist > 90) {
+enemy.vx = Math.sign(dist) * enemy.speed * 0.75;
+} else {
+if (Math.random() < stage.enemy.aggression) {
+enemy.attack("punch");
+} else if (Math.random() < 0.03) {
+enemy.vx = -Math.sign(dist) * enemy.speed;
+}
+}
+if (enemy.onGround && Math.random() < 0.008) {
+enemy.vy = -14;
+}
+}
+// --- HUD ---
+function drawHUD() {
+ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+ctx.fillRect(25, 18, 910, 48);
+const pRatio = player.hp / player.maxHp;
+ctx.fillStyle = "#374151";
+ctx.fillRect(35, 36, 380, 20);
+ctx.fillStyle = pRatio > 0.3 ? "#22c55e" : "#ef4444";
+ctx.fillRect(35, 36, 380 * pRatio, 20);
+ctx.strokeStyle = "#fff";
+ctx.strokeRect(35, 36, 380, 20);
+ctx.fillStyle = "#fff";
+ctx.font = "bold 15px Courier New";
+ctx.textAlign = "left";
+ctx.fillText(player.name, 35, 31);
+const eRatio = enemy.hp / enemy.maxHp;
+ctx.fillStyle = "#374151";
+ctx.fillRect(545, 36, 380, 20);
+ctx.fillStyle = eRatio > 0.3 ? "#f59e0b" : "#ef4444";
+ctx.fillRect(545 + (380 * (1 - eRatio)), 36, 380 * eRatio, 20);
+ctx.strokeStyle = "#fff";
+ctx.strokeRect(545, 36, 380, 20);
+ctx.textAlign = "right";
+ctx.fillText(enemy.name, 925, 31);
+ctx.textAlign = "center";
+ctx.fillStyle = "#facc15";
+ctx.font = "bold 18px Courier New";
+ctx.fillText("FASE " + (currentStageIdx + 1) + "/3", 480, 51);
+}
+// --- LOOP PRINCIPAL ---
+function gameLoop() {
+frameCount++;
+ctx.clearRect(0, 0, canvas.width, canvas.height);
+const stage = STAGES[currentStageIdx];
+const bg = bgImages[currentStageIdx];
+if (bg.complete && bg.naturalWidth > 0) {
+ctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
+} else {
+ctx.fillStyle = stage.fallbackColor;
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+ctx.fillStyle = "#333";
+ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
+}
+drawExtras(stage.extraType);
+if (gameState === "START") {
+drawOverlay("BATALHA NO RIO", "Toque na tela ou pressione START/ENTER");
+requestAnimationFrame(gameLoop);
+return;
+}
+if (gameState === "FIGHT") {
+player.vx = 0;
+if (player.attackTimer === 0 && player.hurtTimer === 0) {
+if (keys["KeyA"] || keys["ArrowLeft"]) player.vx = -player.speed;
+if (keys["KeyD"] || keys["ArrowRight"]) player.vx = player.speed;
+if ((keys["KeyW"] || keys["ArrowUp"]) && player.onGround) player.vy = -15;
+if (keys["KeyJ"] || keys["KeyZ"]) player.attack("punch");
+if (keys["KeyK"] || keys["KeyX"]) player.attack("kick");
+}
+updateEnemyAI();
+player.update(enemy);
+enemy.update(player);
+if (enemy.hp <= 0) {
+player.poseState = "victory";
+player.vx = 0;
+enemy.poseState = "ko";
+enemy.vx = 0;
+enemy.y = GROUND_Y;
+if (currentStageIdx < STAGES.length - 1) {
+gameState = "STAGE_CLEAR";
+stateTimer = 130;
+} else {
+gameState = "VICTORY";
+}
+} else if (player.hp <= 0) {
+player.poseState = "ko";
+player.vx = 0;
+player.y = GROUND_Y;
+enemy.poseState = "victory";
+enemy.vx = 0;
+gameState = "GAME_OVER";
+}
+}
+enemy.draw();
+player.draw();
+drawHUD();
+if (gameState === "INTRO") {
+drawOverlay(stage.name, "PREPARE-SE!");
+stateTimer--;
+if (stateTimer <= 0) gameState = "FIGHT";
+} else if (gameState === "STAGE_CLEAR") {
+drawOverlay("NOCAUTE!", "Marcelo venceu! Indo para o próximo cenário...");
+stateTimer--;
+if (stateTimer <= 0) initStage(currentStageIdx + 1);
+} else if (gameState === "VICTORY") {
+drawOverlay("CAMPEÃO DO MORRO!", "Marcelo venceu as 3 fases! Toque em START.");
+} else if (gameState === "GAME_OVER") {
+drawOverlay("NOCAUTEADO!", "Marcelo caiu! Toque em START para tentar de novo.");
+}
+requestAnimationFrame(gameLoop);
+}
+function drawOverlay(title, subtitle) {
+ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+ctx.fillRect(0, 120, canvas.width, 130);
+ctx.textAlign = "center";
+ctx.fillStyle = "#facc15";
+ctx.font = "bold 36px Courier New";
+ctx.fillText(title, canvas.width / 2, 180);
+ctx.fillStyle = "#fff";
+ctx.font = "18px Courier New";
+ctx.fillText(subtitle, canvas.width / 2, 220);
+}
+initStage(0);
+gameState = "START";
+gameLoop();
+
+</script>
+</body>
+</html>
+
